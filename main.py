@@ -30,27 +30,23 @@ print(f"[PERF] params: N={params.N}, n={params.n}, h={params.h}, std={params.std
 # Create analyzer
 analyzer = StressStrainAnalyzer(params)
 
-# Test different maximum stretch ratios
+# Test different maximum stretch ratios; one call computes all curves in a
+# single pass since each lam grid is a prefix of the largest one
 lam_max = np.linspace(2, 3, 3)
 fig = plt.figure()
 
 t_run_start = perf_counter()
-iter_times = []
 
-for i, x in enumerate(lam_max):
-    t_iter = perf_counter()
-    lam0, F, Fnew = analyzer.calculate_relation(
-        lam_max=x,
-        def_type=DeformationType.UNIAXIAL,
-        dist_type=DistributionType.UNIFORM_GRID
-    )
-    iter_elapsed = perf_counter() - t_iter
-    iter_times.append(iter_elapsed)
-    print(f"[PERF] iteration {i+1}/{len(lam_max)}  lam_max={x:.2f}  wall time = {iter_elapsed*1e3:.1f} ms")
+results = analyzer.calculate_relations(
+    lam_maxes=lam_max,
+    def_type=DeformationType.UNIAXIAL,
+    dist_type=DistributionType.UNIFORM_GRID
+)
+for lam0, F, Fnew in results:
     PlotManager.plot_relation(lam0, F, Fnew, fig)
 
 total_elapsed = perf_counter() - t_run_start
 print(f"\n[PERF] ══ TOTAL wall time: {total_elapsed*1e3:.1f} ms  ({total_elapsed:.2f} s) ══")
-print(f"[PERF]   avg per iteration: {total_elapsed/len(lam_max)*1e3:.1f} ms")
+print(f"[PERF]   avg per curve: {total_elapsed/len(lam_max)*1e3:.1f} ms  ({len(lam_max)} curves, single pass)")
 
 plt.show()

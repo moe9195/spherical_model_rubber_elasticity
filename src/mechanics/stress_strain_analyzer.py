@@ -1,6 +1,6 @@
-from math import sqrt, log
+from math import sqrt, log, pi
 from time import perf_counter
-from typing import Tuple
+from typing import List, Sequence, Tuple
 import numpy as np
 from numpy.typing import NDArray
 
@@ -16,13 +16,19 @@ class StressStrainAnalyzer:
     def __init__(self, params: NetworkParameters):
         self.params = params
 
-    def calculate_relation(self, lam_max: float, def_type: DeformationType, 
+    def calculate_relation(self, lam_max: float, def_type: DeformationType,
                          dist_type: DistributionType) -> Tuple[NDArray, NDArray, NDArray]:
+        return self.calculate_relations([lam_max], def_type, dist_type)[0]
+
+    def calculate_relations(self, lam_maxes: Sequence[float], def_type: DeformationType,
+                          dist_type: DistributionType) -> List[Tuple[NDArray, NDArray, NDArray]]:
         t_total = perf_counter()
-        print(f"\n[PERF] ── calculate_relation  lam_max={lam_max:.2f}  {def_type.name}  {dist_type.name} ──")
+        print(f"\n[PERF] ── calculate_relations  lam_maxes={[f'{x:.2f}' for x in lam_maxes]}  {def_type.name}  {dist_type.name} ──")
 
         np.random.seed(1)
-        lam = np.arange(1, lam_max + self.params.h, self.params.h)
+        # all lam grids share the same start and step, so every curve is a row
+        # prefix of the computation at the largest lam_max
+        lam = np.arange(1, max(lam_maxes) + self.params.h, self.params.h)
         n_steps = len(lam)
 
         t0 = perf_counter()
@@ -70,9 +76,15 @@ class StressStrainAnalyzer:
         t_force_load = perf_counter() - t0
 
         t0 = perf_counter()
-        survivors = r[wd - 1, :] != 0
-        Fnew = ForceCalculator.unloading_force(f, survivors)
-        t_force_unload = perf_counter() - t0
+        results = []
+        for lam_max in lam_maxes:
+            k = len(np.arange(1, lam_max + self.params.h, self.params.h))
+            fk = f[:k - 1]
+            Fk = (1 / (4 * pi)) * np.sum(fk, 1)
+            survivors = r[k - 1, :] != 0
+            Fnewk = ForceCalculator.unloading_force(fk, survivors)
+            results.append((100 * lam[:k - 1], Fk, Fnewk))
+        t_curves = perf_counter() - t0
 
         t_elapsed = perf_counter() - t_total
 
@@ -84,13 +96,12 @@ class StressStrainAnalyzer:
             "r_matrix":       t_r_matrix,
             "damage":         t_damage,
             "force_loading":  t_force_load,
-            "force_unloading":t_force_unload,
+            "curve_extraction": t_curves,
         }
-        print(f"\n  [PERF] ── BREAKDOWN (total = {t_elapsed*1e3:.1f} ms) ──────────────────────────────")
+        print(f"\n  [PERF] ── BREAKDOWN (total = {t_elapsed*1e3:.1f} ms, {len(lam_maxes)} curves) ──────────────────────\n")
         for name, t in sorted(timings.items(), key=lambda x: -x[1]):
             bar = "█" * max(1, round(t / t_elapsed * 40))
             print(f"  [PERF]   {name:<20} {t*1e3:7.2f} ms  {t/t_elapsed*100:5.1f}%  {bar}")
         print(f"  [PERF] ───────────────────────────────────────────────────────────────────\n")
 
-        lam0 = 100 * np.delete(lam, -1)
-        return lam0, F, Fnew
+        return results
