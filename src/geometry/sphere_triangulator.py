@@ -1,4 +1,5 @@
 from math import pi
+from time import perf_counter
 import numpy as np
 from numpy.typing import NDArray
 from ..geometry.geometry_utils import GeometryUtils
@@ -6,9 +7,11 @@ from ..geometry.geometry_utils import GeometryUtils
 class SphereTriangulator:
     @staticmethod
     def sphere_triangulation_grid(n: int, m: int) -> NDArray:
+        t0 = perf_counter()
         theta = np.linspace(0, 2 * pi, num=n)
         phi = np.linspace(0, pi, num=m)
-        M = np.zeros((3, 3, (n - 1) * (m - 1) * 2))
+        n_triangles = (n - 1) * (m - 1) * 2
+        M = np.zeros((3, 3, n_triangles))
         ind = 0
         for i in range(n - 1):
             for j in range(m - 1, 0, -1):
@@ -34,10 +37,12 @@ class SphereTriangulator:
                 M[:, :, 2 * ind] = np.array([[x1u, x2u, x3u], [y1u, y2u, y3u], [z1u, z2u, z3u]])
                 M[:, :, 2 * ind + 1] = np.array([[x1l, x2l, x3l], [y1l, y2l, y3l], [z1l, z2l, z3l]])
                 ind += 1
+        print(f"  [PERF]   triangulation_grid ......... {(perf_counter()-t0)*1e3:7.2f} ms   (N0={n}, {n_triangles} triangles, nested Python loop)")
         return M
 
     @staticmethod
     def sphere_triangulation_octahedron(iterations: int, radius: float) -> NDArray:
+        t0 = perf_counter()
         A = np.array([1, 0, 0])
         B = np.array([0, 1, 0])
         C = np.array([0, 0, 1])
@@ -56,4 +61,7 @@ class SphereTriangulator:
             Cp = np.vstack((AC_2, CB_2, CB_2, Cp))
 
         M = np.array([Ap, Bp, Cp])
-        return np.transpose(M, (2, 0, 1))
+        result = np.transpose(M, (2, 0, 1))
+        n_triangles = result.shape[0]
+        print(f"  [PERF]   triangulation_octahedron ... {(perf_counter()-t0)*1e3:7.2f} ms   ({iterations} subdivisions, {n_triangles} triangles, vectorized)")
+        return result
