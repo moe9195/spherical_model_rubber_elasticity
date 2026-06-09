@@ -53,13 +53,13 @@ class StressStrainAnalyzer:
         t_deform = perf_counter() - t0
 
         t0 = perf_counter()
-        rx = np.outer(rd[0, :], Points[0, :])
-        ry = np.outer(rd[1, :], Points[1, :])
-        rz = np.outer(rd[2, :], Points[2, :])
-        r = np.sqrt((rx ** 2) + (ry ** 2) + (rz ** 2))
+        # r_ij = sqrt((lam3 x_j)^2 + (lam2 y_j)^2 + (lam1 z_j)^2) for step i and
+        # chain j, computed as a single matrix product of the squared factors
+        r = (rd * rd).T @ (Points * Points)
+        np.sqrt(r, out=r)
         t_r_matrix = perf_counter() - t0
         n_chains = r.shape[1]
-        print(f"  [PERF]   r matrix (outer+sqrt) ...... {t_r_matrix*1e3:7.2f} ms   r shape=({n_steps}, {n_chains})")
+        print(f"  [PERF]   r matrix (GEMM+sqrt) ....... {t_r_matrix*1e3:7.2f} ms   r shape=({n_steps}, {n_chains})")
 
         t0 = perf_counter()
         wd, ln = r.shape[0], r.shape[1]
