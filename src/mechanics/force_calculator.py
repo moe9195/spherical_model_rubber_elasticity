@@ -3,7 +3,6 @@ from time import perf_counter
 from typing import Tuple
 import numpy as np
 from numpy.typing import NDArray
-from .chain_network import ChainNetwork
 
 class ForceCalculator:
     @staticmethod
@@ -12,16 +11,37 @@ class ForceCalculator:
         print(f"  [PERF]     {label}  r={r.shape}")
 
         t0 = perf_counter()
-        b = ChainNetwork.inverse_langevin(r / np.sqrt(n0))
+        sqrtn = np.sqrt(n0)
+        x = r / sqrtn
+        valid = (x > 0) & (x < 0.99)
+        # Pade approximant of the inverse Langevin (thesis eq. 4.9), computed
+        # in place; x is consumed and becomes b
+        x2 = np.square(x)
+        b = x
+        b *= 3.0 - x2
+        np.subtract(1.0, x2, out=x2)
+        b /= x2
         print(f"{indent}inverse_langevin ........... {(perf_counter()-t0)*1e3:7.2f} ms")
 
         t0 = perf_counter()
-        s = (r > 0) * omega * (G * np.sqrt(n0) * ((r * b) + np.log(b / np.sinh(b)))) + (r <= 0) * 0
+        # s = omega * G * sqrt(n0) * (r*b + log(b/sinh(b))), zeroed where broken
+        with np.errstate(divide='ignore', invalid='ignore'):
+            t = np.sinh(b)
+            np.divide(b, t, out=t)
+            np.log(t, out=t)
+            b *= r
+            t += b
+            t *= omega
+            t *= G * sqrtn
+        s = np.where(valid, t, 0.0)
         print(f"{indent}entropy s .................. {(perf_counter()-t0)*1e3:7.2f} ms")
 
         t0 = perf_counter()
-        f = np.diff(s, axis=0) / h
-        f[np.isnan(f)] = 0
+        f = np.diff(s, axis=0)
+        f /= h
+        # a force entry is zero when either finite-difference endpoint is a
+        # broken chain (the original NaN-propagation semantics)
+        np.multiply(f, valid[1:] & valid[:-1], out=f)
         print(f"{indent}finite diff f .............. {(perf_counter()-t0)*1e3:7.2f} ms")
 
         t0 = perf_counter()
