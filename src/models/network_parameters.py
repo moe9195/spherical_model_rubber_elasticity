@@ -8,3 +8,4 @@ class NetworkParameters:
     h: float  # step size for numerical differentiation
     tolerance: float  # maximum percent tolerance before chain breaks
     std: float  # standard deviation for chain length distribution
+    quadrature_points: int = 64  # representative chain lengths per direction (QUADRATURE mode only)

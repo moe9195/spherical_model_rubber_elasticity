@@ -1,4 +1,5 @@
 from math import pi
+from time import perf_counter
 import numpy as np
 from numpy.typing import NDArray
 from ..geometry.geometry_utils import GeometryUtils
@@ -6,38 +7,44 @@ from ..geometry.geometry_utils import GeometryUtils
 class SphereTriangulator:
     @staticmethod
     def sphere_triangulation_grid(n: int, m: int) -> NDArray:
+        t0 = perf_counter()
         theta = np.linspace(0, 2 * pi, num=n)
         phi = np.linspace(0, pi, num=m)
-        M = np.zeros((3, 3, (n - 1) * (m - 1) * 2))
-        ind = 0
-        for i in range(n - 1):
-            for j in range(m - 1, 0, -1):
-                x1u = np.cos(theta[i]) * np.sin(phi[j])
-                y1u = np.sin(theta[i]) * np.sin(phi[j])
-                z1u = np.cos(phi[j])
+        cos_t, sin_t = np.cos(theta), np.sin(theta)
+        cos_p, sin_p = np.cos(phi), np.sin(phi)
 
-                x2u = np.cos(theta[i + 1]) * np.sin(phi[j])
-                y2u = np.sin(theta[i + 1]) * np.sin(phi[j])
-                z2u = np.cos(phi[j])
+        # triangle ordering: longitude index i ascending (outer), polar index j
+        # descending (inner), upper triangle at even slots, lower at odd
+        j = np.arange(m - 1, 0, -1)
+        shape = (n - 1, m - 1)
 
-                x3u = np.cos(theta[i]) * np.sin(phi[j - 1])
-                y3u = np.sin(theta[i]) * np.sin(phi[j - 1])
-                z3u = np.cos(phi[j - 1])
+        x1u = (cos_t[:-1, None] * sin_p[None, j]).ravel()
+        y1u = (sin_t[:-1, None] * sin_p[None, j]).ravel()
+        z1u = np.broadcast_to(cos_p[None, j], shape).ravel()
+        x2u = (cos_t[1:, None] * sin_p[None, j]).ravel()
+        y2u = (sin_t[1:, None] * sin_p[None, j]).ravel()
+        x3u = (cos_t[:-1, None] * sin_p[None, j - 1]).ravel()
+        y3u = (sin_t[:-1, None] * sin_p[None, j - 1]).ravel()
+        z3u = np.broadcast_to(cos_p[None, j - 1], shape).ravel()
+        x3l = (cos_t[1:, None] * sin_p[None, j - 1]).ravel()
+        y3l = (sin_t[1:, None] * sin_p[None, j - 1]).ravel()
 
-                x1l, y1l, z1l = x2u, y2u, z2u
-                x2l, y2l, z2l = x3u, y3u, z3u
-
-                x3l = np.cos(theta[i + 1]) * np.sin(phi[j - 1])
-                y3l = np.sin(theta[i + 1]) * np.sin(phi[j - 1])
-                z3l = np.cos(phi[j - 1])
-
-                M[:, :, 2 * ind] = np.array([[x1u, x2u, x3u], [y1u, y2u, y3u], [z1u, z2u, z3u]])
-                M[:, :, 2 * ind + 1] = np.array([[x1l, x2l, x3l], [y1l, y2l, y3l], [z1l, z2l, z3l]])
-                ind += 1
+        n_triangles = (n - 1) * (m - 1) * 2
+        M = np.empty((3, 3, n_triangles))
+        # upper triangles: vertices (1u, 2u, 3u)
+        M[0, 0, 0::2], M[0, 1, 0::2], M[0, 2, 0::2] = x1u, x2u, x3u
+        M[1, 0, 0::2], M[1, 1, 0::2], M[1, 2, 0::2] = y1u, y2u, y3u
+        M[2, 0, 0::2], M[2, 1, 0::2], M[2, 2, 0::2] = z1u, z1u, z3u
+        # lower triangles: vertices (2u, 3u, 3l)
+        M[0, 0, 1::2], M[0, 1, 1::2], M[0, 2, 1::2] = x2u, x3u, x3l
+        M[1, 0, 1::2], M[1, 1, 1::2], M[1, 2, 1::2] = y2u, y3u, y3l
+        M[2, 0, 1::2], M[2, 1, 1::2], M[2, 2, 1::2] = z1u, z3u, z3u
+        print(f"  [PERF]   triangulation_grid ......... {(perf_counter()-t0)*1e3:7.2f} ms   (N0={n}, {n_triangles} triangles, vectorized)")
         return M
 
     @staticmethod
     def sphere_triangulation_octahedron(iterations: int, radius: float) -> NDArray:
+        t0 = perf_counter()
         A = np.array([1, 0, 0])
         B = np.array([0, 1, 0])
         C = np.array([0, 0, 1])
@@ -56,4 +63,7 @@ class SphereTriangulator:
             Cp = np.vstack((AC_2, CB_2, CB_2, Cp))
 
         M = np.array([Ap, Bp, Cp])
-        return np.transpose(M, (2, 0, 1))
+        result = np.transpose(M, (2, 0, 1))
+        n_triangles = result.shape[0]
+        print(f"  [PERF]   triangulation_octahedron ... {(perf_counter()-t0)*1e3:7.2f} ms   ({iterations} subdivisions, {n_triangles} triangles, vectorized)")
+        return result
