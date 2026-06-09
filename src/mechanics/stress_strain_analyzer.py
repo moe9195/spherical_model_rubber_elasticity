@@ -4,6 +4,9 @@ from typing import List, Sequence, Tuple
 import numpy as np
 from numpy.typing import NDArray
 
+from scipy.special import ndtri
+
+from ..enums.chain_length_mode import ChainLengthMode
 from ..enums.deformation_type import DeformationType
 from ..enums.distribution_type import DistributionType
 from ..models.network_parameters import NetworkParameters
@@ -17,13 +20,15 @@ class StressStrainAnalyzer:
         self.params = params
 
     def calculate_relation(self, lam_max: float, def_type: DeformationType,
-                         dist_type: DistributionType) -> Tuple[NDArray, NDArray, NDArray]:
-        return self.calculate_relations([lam_max], def_type, dist_type)[0]
+                         dist_type: DistributionType,
+                         length_mode: ChainLengthMode = ChainLengthMode.MONTE_CARLO) -> Tuple[NDArray, NDArray, NDArray]:
+        return self.calculate_relations([lam_max], def_type, dist_type, length_mode)[0]
 
     def calculate_relations(self, lam_maxes: Sequence[float], def_type: DeformationType,
-                          dist_type: DistributionType) -> List[Tuple[NDArray, NDArray, NDArray]]:
+                          dist_type: DistributionType,
+                          length_mode: ChainLengthMode = ChainLengthMode.MONTE_CARLO) -> List[Tuple[NDArray, NDArray, NDArray]]:
         t_total = perf_counter()
-        print(f"\n[PERF] ── calculate_relations  lam_maxes={[f'{x:.2f}' for x in lam_maxes]}  {def_type.name}  {dist_type.name} ──")
+        print(f"\n[PERF] ── calculate_relations  lam_maxes={[f'{x:.2f}' for x in lam_maxes]}  {def_type.name}  {dist_type.name}  {length_mode.name} ──")
 
         np.random.seed(1)
         # all lam grids share the same start and step, so every curve is a row
@@ -62,17 +67,36 @@ class StressStrainAnalyzer:
         print(f"  [PERF]   r matrix (GEMM+sqrt) ....... {t_r_matrix*1e3:7.2f} ms   r shape=({n_steps}, {n_chains})")
 
         t0 = perf_counter()
-        wd, ln = r.shape[0], r.shape[1]
         mu = log(self.params.n / sqrt(1 + ((self.params.std ** 2) / (self.params.n ** 2))))
         sig = sqrt(log(1 + ((self.params.std ** 2) / (self.params.n ** 2))))
-        n0 = np.random.lognormal(mean=mu, sigma=sig, size=ln)
+        if length_mode == ChainLengthMode.QUADRATURE:
+            # Q deterministic chain lengths per direction at log-normal
+            # quantiles, each carrying weight omega/Q: the exact expectation
+            # over the length distribution (N -> infinity limit of the sampled
+            # network). Each direction's quantile grid gets a low-discrepancy
+            # phase offset so the damage cutoff crosses stratum boundaries at
+            # different stretches per direction; with a shared grid those
+            # crossings synchronize into a visible staircase and the error
+            # drops from O(1/Q) to roughly O(1/(Q*sqrt(N)))
+            Q = self.params.quadrature_points
+            n_dirs = r.shape[1]
+            golden = 0.6180339887498949
+            u = (np.arange(n_dirs) * golden + 0.5) % 1.0
+            probs = (np.arange(Q)[None, :] + u[:, None]) / Q
+            n0 = np.exp(mu + sig * ndtri(probs)).ravel()
+            weights = np.repeat(omega0[0], Q).reshape(1, -1) / Q
+            r = np.repeat(r, Q, axis=1)
+        else:
+            n0 = np.random.lognormal(mean=mu, sigma=sig, size=r.shape[1])
+            weights = omega0
+        wd, ln = r.shape[0], r.shape[1]
         r[r > np.sqrt(n0) * self.params.tolerance] = 0
         t_damage = perf_counter() - t0
         n_broken = int(np.sum(r[wd - 1, :] == 0))
-        print(f"  [PERF]   chain sampling + damage .... {t_damage*1e3:7.2f} ms   ({n_broken}/{n_chains} chains broken at lam_max)")
+        print(f"  [PERF]   chain sampling + damage .... {t_damage*1e3:7.2f} ms   ({n_broken}/{ln} chains broken at lam_max, {length_mode.name})")
 
         t0 = perf_counter()
-        s, f, F = ForceCalculator.force(r, omega0, n0, self.params.G, self.params.h, label="force  (loading )")
+        s, f, F = ForceCalculator.force(r, weights, n0, self.params.G, self.params.h, label="force  (loading )")
         t_force_load = perf_counter() - t0
 
         t0 = perf_counter()
