@@ -79,4 +79,17 @@ print(
     f"[PERF]   avg per curve: {total_elapsed / (2 * len(lam_max)) * 1e3:.1f} ms  ({2 * len(lam_max)} curves, 2 passes)"
 )
 
+# Induced anisotropy (thesis fig. 5.5): precondition by loading to lam = 2.5
+# along the z-axis and unloading, then reload along an angle theta from the
+# preconditioning axis. The octahedron mesh is used because the lat-long grid
+# concentrates resolution at the poles and is only suited to z-axis loading.
+fig2 = plt.figure()
+virgin, angle_curves = analyzer.calculate_anisotropy(
+    pre_stretch=2.5,
+    angles_deg=[0, 15, 30, 45, 90],
+    dist_type=DistributionType.OCTAHEDRON,
+    length_mode=MODE,
+)
+PlotManager.plot_anisotropy(virgin, angle_curves, fig2)
+
 plt.show()

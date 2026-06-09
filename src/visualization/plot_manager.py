@@ -17,3 +17,18 @@ class PlotManager:
         plt.xlabel('Stretch ratio (%)')
         plt.ylabel('Tensile force (N)')
         plt.title('Stress Strain Relation')
+
+    @staticmethod
+    def plot_anisotropy(virgin, angle_curves, fig: plt.Figure) -> None:
+        plt.figure(fig.number)
+        lam0, F_virgin = virgin
+        plt.plot(lam0, F_virgin, 'k', linewidth=2, label='virgin loading')
+        for theta, l0, F in angle_curves:
+            plt.plot(l0, F, '--', label=f'reload θ = {theta:g}°')
+        plt.margins(0, 0)
+        plt.ylim(bottom=0)
+        plt.grid(True)
+        plt.xlabel('Stretch ratio (%)')
+        plt.ylabel('Tensile force (N)')
+        plt.title('Induced Anisotropy (reload after preconditioning)')
+        plt.legend()
