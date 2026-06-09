@@ -29,3 +29,12 @@ class ForceCalculator:
         print(f"{indent}sum F ...................... {(perf_counter()-t0)*1e3:7.2f} ms")
 
         return s, f, F
+
+    @staticmethod
+    def unloading_force(f: NDArray, survivors: NDArray) -> NDArray:
+        # per-chain force columns are independent, so the unloading curve is the
+        # loading f summed over surviving chains only (broken columns drop out)
+        t0 = perf_counter()
+        Fnew = (1 / (4 * pi)) * (f @ survivors.astype(f.dtype))
+        print(f"  [PERF]     unloading_force  reused f, {int(survivors.sum())}/{survivors.size} chains  {(perf_counter()-t0)*1e3:7.2f} ms")
+        return Fnew

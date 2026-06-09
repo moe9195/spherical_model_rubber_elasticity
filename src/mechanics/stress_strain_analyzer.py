@@ -70,11 +70,8 @@ class StressStrainAnalyzer:
         t_force_load = perf_counter() - t0
 
         t0 = perf_counter()
-        a0 = r[wd - 1, :]
-        rnew = r[:, ~(a0 == 0)]
-        omeganew = omega0[0, ~(a0 == 0)]
-        nnew = n0[~(a0 == 0)]
-        _, _, Fnew = ForceCalculator.force(rnew, omeganew, nnew, self.params.G, self.params.h, label="force  (unloading)")
+        survivors = r[wd - 1, :] != 0
+        Fnew = ForceCalculator.unloading_force(f, survivors)
         t_force_unload = perf_counter() - t0
 
         t_elapsed = perf_counter() - t_total
